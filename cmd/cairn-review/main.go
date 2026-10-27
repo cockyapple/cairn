@@ -5,7 +5,9 @@
 //
 // The page is produced offline from files and contains no script. If the log
 // does not verify, the page says so and shows nothing else.
-// Exit status: 0 written, 1 the log did not verify (page still written), 2 bad usage.
+// Exit status: 0 written (and, if -checkpoint was given, it verifies), 1 the log
+// did not verify (page still written), 2 bad usage, 3 the log verifies but the
+// supplied checkpoint does not (page still written).
 package main
 
 import (
@@ -81,9 +83,16 @@ func run(args []string, errw io.Writer) int {
 		fmt.Fprintln(errw, "cairn-review:", err)
 		return 2
 	}
-	if _, err := governance.Replay(entries, blobs, opt); err != nil {
+	st, err := governance.Replay(entries, blobs, opt)
+	if err != nil {
 		fmt.Fprintln(errw, "cairn-review: the log does not verify:", err)
 		return 1
+	}
+	if sc != nil {
+		if msg, ok := review.CheckpointResult(entries, st, sc); !ok {
+			fmt.Fprintln(errw, "cairn-review: the supplied checkpoint is not valid for this log:", msg)
+			return 3
+		}
 	}
 	return 0
 }

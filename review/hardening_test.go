@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"strings"
@@ -73,5 +74,13 @@ func TestProposeRefusesAnEvalResultNoCouncilCouldRead(t *testing.T) {
 	}
 	if len(l.Blobs) != before || len(l.Entries) != entries {
 		t.Fatal("a refused proposal left blobs or entries behind")
+	}
+}
+
+func TestCouncilRefusesAMalformedMemberKey(t *testing.T) {
+	c := &Council{Members: []Member{{Key: ed25519.PrivateKey{1, 2, 3}}}}
+	l := &Log{}
+	if _, err := c.Run(context.Background(), l, ledger.Hash{}); err == nil {
+		t.Fatal("a short private key must be refused before any reviewer runs")
 	}
 }

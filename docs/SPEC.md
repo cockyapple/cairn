@@ -106,6 +106,8 @@ floating-point type (in JSON, values above 2^53 need an exact integer parser suc
 Body (81 bytes): `u8 version, u64 epoch, u64 size, [32] root, [32] head`.
 Signature input: `"cairn/checkpoint/v1\x00" || body`. Wire form: body, `u32 n`,
 then n x (`[32] public_key, [64] signature`).
+A verifier accepts checkpoint version 1 only; any other version byte is rejected with
+`bad_version`, in the body and in the signature input alike.
 
 A checkpoint is valid for a chain and a TrustConfig iff: size equals the entry
 count and is non-zero; root equals the Merkle root; head equals the last entry
@@ -150,7 +152,7 @@ whether the chain is *lawful*.
 The **governance** package (section 10) replays a verified chain and checks
 lawfulness: roles, approvals, delays, freeze, validator epochs and the ACTION
 chain. It enforces invariants I1 and I3, I11 at delegation time, and keeps I7 as an auditable intent
-trail. It enforces I4 only for the require-grants switch, and does **not** enforce I5, I6, I8, I9 or I12, nor I11 beyond delegation; section 10.5
+trail. It enforces I4 only for the require-grants switch, and does **not** enforce I5, I8, I9 or I12, enforces I6 only as the grant check of 10.3.3, and does not enforce I11 beyond delegation; section 10.5
 says why. Do not claim more than that.
 
 ## 9. Test vectors
@@ -252,6 +254,25 @@ rejected (`frozen`). Reading, verifying, ACTION and VOTE continue (I3). T0 is
 the only tier that can only tighten, so it is the emergency rollback path: to
 roll back a loosening, propose its inverse as T0. Freezing a frozen log, or
 lifting an unfrozen one, is `bad_freeze_state`.
+
+Limits of the freeze, stated so nobody relies on more than is there:
+
+- A proposal for any reserved `cairn/` target needs tier T3 or T4, so **it cannot be
+  rolled back during a freeze**. That includes root grants (`cairn/grant/…`): a grant
+  cannot be narrowed or replaced while the log is frozen. The tools that still work
+  are REVOKE (10.3.1), which ends a key at once, and a T0 inverse for targets that
+  are not reserved.
+- A freeze can be written by one security reviewer; only a validator can lift it, and
+  a VALIDATORS change cannot land while frozen. A compromised security reviewer can
+  therefore freeze again as soon as a validator lifts, and so keep the log from ever
+  reaching the VALIDATORS entry that would remove it. REVOKE does not reach a
+  reviewer key (10.3.1). The log stays readable and verifiable throughout, and the
+  loop is visible, but the log offers no mechanical way out of it: the remedy is to
+  stand up a new log under a new genesis. THREAT-MODEL lists this as not mitigated.
+- T0 needs no votes and no delay, and the tier is chosen by the proposer. While the
+  log is frozen, a T0 proposal is therefore the one change that still activates, on one
+  validator's ACTIVATE alone, and nothing in the log checks that it only tightens. The defence is a reviewer duty and
+  the verifier's `MinTier` policy (10.5), not a rule of the log.
 
 ### 10.3.1 REVOKE (ADR-20)
 
@@ -404,7 +425,9 @@ finish any later one, and a gatekeeper keeps its open intent only in memory. If 
 crashes after the intent is on the log and cannot write the completion (the open
 intent is lost with the process), the replay will refuse every later ACTION of that author until a
 completion matching the stranded intent is written. There is no recovery entry. The ways out are an operator-written completion signed by that agent key
-with the same `action_type` and `args_hash`, or retiring the key (REVOKE, 10.3.1) and
+with the same `action_type` and `args_hash` (a completion in the agent's name, so
+it is the operator's statement and not the agent's, and it is only possible while the
+operator holds the agent key), or retiring the key (REVOKE, 10.3.1) and
 starting a new agent. See ABUSE-CASES O-02.
 
 An ACTION of type `cairn/event` records something the agent's gatekeeper did
@@ -487,11 +510,16 @@ two apart. A second implementation should check the limit itself.
   rule are the mechanical part, and the semantic part is a reviewer duty. The
   switch also has no baseline: T3 can turn it on at any time, and a T3 turn-on
   that follows a T4 turn-off is allowed.
-- **I5, I6, I8, I9, I12** concern the gatekeeper and the agent runtime
-  (Phase 2 and later), not the log.
+- **I5, I8, I9, I12** concern the gatekeeper and the agent runtime (Phase 2 and
+  later), not the log. **I6** is split: the log checks an intent against the agent's
+  grant (below), while keeping prompts and tool output from granting anything is the
+  runtime's job and is not enforced by the log.
 - **I11 (delegation only narrows)** is enforced at the moment of delegation
   (10.3.2). Replacing a root grant with a smaller one does not shrink grants already
   delegated from the old one; revoking the key does.
+  A narrowing across epochs does work, though: when a VALIDATORS entry takes the agent
+  role away from a key (or gives it another role), every grant that key held is
+  withdrawn for good. Giving the role back later does not restore it.
 - **I2 and I6 (an agent stays inside its grant)** are enforced on replay for bound
   agents (10.3.3), with limits worth stating. The log can show that an intent was
   outside the grant and reject the entry, but it cannot stop an action taken without
@@ -501,6 +529,14 @@ two apart. A second implementation should check the limit itself.
   (10.3.4); a deployment that wants every agent held to a grant must do so, and
   must still give each agent a grant before it can act. The switch is recorded
   in the log, so every verifier reads the same setting.
+  An empty `host` is a legal declaration, so a grant that lists hosts does not
+  constrain an intent that names none; the host is declared by the action's own code (`DoUse`), so a host limit holds only
+  as far as that code is trusted to declare the host it really reaches.
+- **What a loader serves.** A consumer that loads configuration from the log (the `loader`
+  package) serves, for a target, the activation with the latest `activated_at` among those whose
+  `effective_after` has passed at the `now` it is given. A freeze does not unload anything: it
+  stops new activations, so what was in force stays in force. A proposal that was rejected,
+  never activated, or still inside its delay is never served. `now` comes from the caller.
 - **Time.** Delays are measured on entry `time` values, which are claims. They
   are bounded by monotonicity and, in Stage A, by the sequencer refusing
   entries far from its own clock; a consumer that loads a change must compare
@@ -508,6 +544,8 @@ two apart. A second implementation should check the limit itself.
   an entry stamped later is rejected (`future_entry`), which stops a validator
   dating a VALIDATORS entry ahead to skip its delay. Without `Now` the delay
   rests on entry times alone.
+  The delay arithmetic cannot overflow: a delay is compared with the time elapsed
+  before either is subtracted from the other.
 - **Tier floors for other targets.** The log fixes floors only for the reserved
   `cairn/` targets. For anything else a proposer chooses the tier, and T0 needs
   no votes and no delay. A verifier can pass a `MinTier` policy; a proposal below

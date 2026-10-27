@@ -427,6 +427,22 @@ func (w *Witness) Cycle(ctx context.Context, size uint64) (Result, error) {
 	defer w.mu.Unlock()
 	var res Result
 
+	// Another process with the same key and state file may have signed since we
+	// last looked: hold the file lock for the whole cycle and start from the
+	// larger of what is on disk and what we remember.
+	unlock, err := lockState(w.cfg.StatePath + ".lock")
+	if err != nil {
+		return res, refuse(CodeState, "cannot lock the state file: %v", err)
+	}
+	defer unlock()
+	disk, err := loadState(w.cfg.StatePath)
+	if err != nil {
+		return res, err
+	}
+	if disk != nil && (w.seen == nil || disk.Size >= w.seen.Size) {
+		w.seen = disk
+	}
+
 	entries, err := w.fetch(ctx, size)
 	if err != nil {
 		return res, err

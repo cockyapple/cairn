@@ -562,3 +562,19 @@ func TestRevokedAgentNeverGetsItsScheduledGrant(t *testing.T) {
 		t.Fatalf("a key revoked before its grant took effect must never hold it: %v %+v", err, st.Grants)
 	}
 }
+
+func TestAKeyThatLeavesTheAgentRoleLosesItsGrantsForGood(t *testing.T) {
+	w := newWorld(t)
+	w.grantFor("agent", rootGrant)
+	w.delegate("agent", "agent2", narrower(func(g *Grant) { g.Budget = 5 }))
+	w.rotate(withoutKey(trustConfig(1), "agent"))
+	st, err := w.replay()
+	if err != nil || len(st.Grants) != 0 {
+		t.Fatalf("a key outside the agent role holds no grant, and neither do its delegates: %v %+v", err, st.Grants)
+	}
+	w.rotate(trustConfig(2)) // admits the key again
+	w.action("agent", "shell", 1, 0, w.lastActionOf("agent"))
+	if _, err := w.replay(); ErrCode(err) != CodeNoGrant {
+		t.Fatalf("a key admitted again must not get its old grant back: %v", err)
+	}
+}

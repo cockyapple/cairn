@@ -37,6 +37,8 @@ the 1,500-line verifier budget (only a `Checkpoint.VerifySig` export was added t
 `-dir` holds `entries.bin` (concatenated 178-byte entries), `blobs/<lowercase hex sha256>`
 and, once a checkpoint meets quorum, `checkpoint.bin`. `entries.bin` and `blobs/` are
 exactly what `cairn-verify -entries ... -blobs ...` reads.
+Directories the server creates (`blobs/`, and any missing parent of `-dir`) are synced into
+their parents, so a power cut cannot lose the directory itself after an entry was acknowledged.
 
 Order of writes for one append: stage new blobs in `staging/` with the entry's height,
 append and fsync the entry (the commit point), move the blobs into `blobs/`. On start the
@@ -116,6 +118,13 @@ Package-defined codes: `malformed_request`, `not_genesis_author`, `log_uninitial
   tree roots (16 sizes), but a cache miss, and every inclusion or consistency proof, rebuilds
   from the leaves. A checkpoint signature from a key outside the trust configuration is refused
   before any root is computed. Read flooding is still a proxy's job.
+  The cache never evicts the entry for the whole-log size, so the common read stays cheap.
+  The read endpoints, `/v1/checkpoint` included, are unauthenticated by design: anyone who can
+  reach the port can read everything the log holds.
+- **Unused blobs count against the quota.** An authorised author may attach blobs the entry
+  does not use; the server cannot tell which a later proposal will reference. They are bounded
+  by the per-author rate limit and the store caps, but a rogue admitted key can fill the
+  blob store and make `store_full` refuse everyone. Revoke the key (SPEC 10.3.1).
 - **One process, one mutex, one disk.** No replication, no high availability. A crash loses
   nothing that was acknowledged; a dead machine stops the log until it returns.
   A second process on the same directory is refused: the server takes an exclusive lock on

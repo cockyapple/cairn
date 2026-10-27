@@ -30,20 +30,7 @@ func Render(w io.Writer, entries []ledger.Entry, blobs governance.Blobs, opt gov
 	pg.Frozen = st.Frozen
 	pg.Epoch = st.Trust().Epoch
 	pg.OpenIntents = len(st.OpenIntents)
-	switch {
-	case sc == nil:
-		pg.Checkpoint = "none supplied: the page shows what the log says, not that anyone signed it"
-	default:
-		trust, ok := st.TrustForSize(sc.Size)
-		if !ok {
-			pg.Checkpoint = "does not match this log"
-		} else if err := ledger.VerifyLog(entries[:min(int(sc.Size), len(entries))], sc, &trust); err != nil {
-			pg.Checkpoint = "failed: " + ledger.ErrCode(err)
-		} else {
-			pg.Checkpoint = fmt.Sprintf("valid for the first %d entries (quorum and witnesses met)", sc.Size)
-			pg.CheckpointOK = true
-		}
-	}
+	pg.Checkpoint, pg.CheckpointOK = CheckpointResult(entries, st, sc)
 	for i := len(st.Proposals) - 1; i >= 0; i-- {
 		pg.Proposals = append(pg.Proposals, card(st, blobs, st.Proposals[i]))
 	}
@@ -298,3 +285,19 @@ p.rat{white-space:pre-wrap;margin:.2rem 0}
 {{end}}
 </main></body></html>
 `))
+
+// CheckpointResult says whether a supplied checkpoint is valid for this log:
+// the text shown on the page and whether it passed. A nil sc is not a pass.
+func CheckpointResult(entries []ledger.Entry, st *governance.State, sc *ledger.SignedCheckpoint) (string, bool) {
+	if sc == nil {
+		return "none supplied: the page shows what the log says, not that anyone signed it", false
+	}
+	trust, ok := st.TrustForSize(sc.Size)
+	if !ok || sc.Size > uint64(len(entries)) {
+		return "does not match this log", false
+	}
+	if err := ledger.VerifyLog(entries[:sc.Size], sc, &trust); err != nil {
+		return "failed: " + ledger.ErrCode(err), false
+	}
+	return fmt.Sprintf("valid for the first %d entries (quorum and witnesses met)", sc.Size), true
+}

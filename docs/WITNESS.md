@@ -70,6 +70,12 @@ rolled back, the witness can be shown a fork and will sign it. Keep it on durabl
 and back it up. A state file that exists but cannot be parsed strictly (unknown field,
 zero size, bad hex) stops the witness with `state_error` rather than starting from nothing.
 
+Each cycle takes an exclusive advisory lock (flock on Unix, on `<state file>.lock`) and
+re-reads the file under it, so two witness processes sharing one state file cannot each
+sign a size below what the other signed; if the lock cannot be taken the cycle fails with
+`state_error`. On platforms without flock there is no lock: run one witness per state
+file. The lock does not protect against a copy of the state file made earlier and restored.
+
 ## Running
 
     cairn-witness -genkey witness.key            # prints the public key only

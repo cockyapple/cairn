@@ -65,7 +65,7 @@ agent did or that it is safe. `cairn-verify` has since gained `-genesis HEX` (pi
 `warn:` lines for threshold 0, a single validator and published test keys. All sit in `cmd/`, outside
 the line budget. **Still owed from that review:** governance-replay vectors, signed releases, an
 incremental witness replay. The review read the docs, not the running system.
-*Added after the survey (planned, not built):*
+*Added after the survey (each item below says whether it is BUILT or planned):*
 - **Checkpoint format (BUILT, ADR-20).** The native binary checkpoint stays the signed object.
   A C2SP signed-note rendering of the same tree head (package `note`, `docs/SPEC-NOTE.md`,
   `cairn-verify -note`) lets outside witnesses attest to it. Tested against the signed-note
@@ -99,7 +99,7 @@ and typed message bus.
 *Done when* a real change goes from proposal to activation with quorum and a rejected one
 provably never loads.
 
-*Added after the survey (planned, not built):*
+*Added after the survey (each item below says whether it is BUILT or planned):*
 - **`human_review` pause (BUILT in the gatekeeper, ADR-20).** An action an agent is marked `Review`
   for logs its intent and stays open until a reviewer or security reviewer signs a decision
   over that intent; it then runs, or is refused if rejected or if the wait times out. The
@@ -135,7 +135,7 @@ anomaly freeze.
 *Done when* the agent refuses a tampered config and a fleet stays inside its budget under
 adversarial load.
 
-*Added after the survey (planned, not built):*
+*Added after the survey (each item below says whether it is BUILT or planned):*
 - **Provenance tracking in the gatekeeper (BUILT at session granularity, ADR-20).** An agent is
   tainted once it runs an action marked `Untrusted`, or receives a message from a tainted
   sender. A tainted agent cannot run its `Guard` actions: they are refused (`tainted_input`),

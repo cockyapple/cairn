@@ -1112,3 +1112,20 @@ func TestRefusesAnEntryWithTheWrongHeight(t *testing.T) {
 	}
 	r.noState()
 }
+
+func TestTwoProcessesSharingAStateFileCannotSignBelowEachOther(t *testing.T) {
+	r := newRig(t, nil)
+	r.w.activated("x")
+	r.w.send()
+	n := uint64(len(r.w.l.Entries))
+	first, second := r.witness(), r.witness()
+	if _, err := r.cycle(first, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.cycle(second, n-1); witness.Code(err) != witness.CodeStaleSize {
+		t.Fatalf("a second process that never saw the first one's signature must still refuse a smaller size: %v", err)
+	}
+	if size, _ := second.Seen(); size != n {
+		t.Fatalf("the second process should have adopted the state on disk, has %d want %d", size, n)
+	}
+}

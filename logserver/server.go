@@ -132,10 +132,14 @@ type Server struct {
 
 // rootCache remembers the Merkle root of a few recent prefixes. The log only grows, so
 // the root of a given size never changes; the cache has its own lock because reads
-// share s.mu.
+// share s.mu. Prefix sizes are chosen by whoever calls the unauthenticated
+// checkpoint-body read, so eviction must not let them push out the root that
+// matters: the largest cached size (the whole log, which every signer asks for)
+// is never evicted, and the rest go oldest first.
 type rootCache struct {
-	mu sync.Mutex
-	m  map[uint64]ledger.Hash
+	mu    sync.Mutex
+	m     map[uint64]ledger.Hash
+	order []uint64
 }
 
 const maxCachedRoots = 16
@@ -147,10 +151,24 @@ func (c *rootCache) get(size uint64, leaves [][]byte) ledger.Hash {
 		return h
 	}
 	h := ledger.MerkleRoot(leaves[:size])
-	if c.m == nil || len(c.m) >= maxCachedRoots {
+	if c.m == nil {
 		c.m = map[uint64]ledger.Hash{}
 	}
+	if len(c.m) >= maxCachedRoots {
+		var top uint64
+		for k := range c.m {
+			top = max(top, k)
+		}
+		for i, k := range c.order {
+			if k != top {
+				delete(c.m, k)
+				c.order = append(c.order[:i], c.order[i+1:]...)
+				break
+			}
+		}
+	}
 	c.m[size] = h
+	c.order = append(c.order, size)
 	return h
 }
 
@@ -187,7 +205,7 @@ func Open(cfg Config) (*Server, error) {
 	if l.MaxBlobBytes > VerifierMaxBlobBytes || l.MaxStoreBytes > VerifierMaxStoreBytes || l.MaxBlobs > VerifierMaxBlobs || l.MaxEntries > VerifierMaxEntries {
 		return nil, fmt.Errorf("a limit exceeds what cairn-verify will read (blob %d bytes, store %d bytes, %d blobs, %d entries); a log past them could not be verified", VerifierMaxBlobBytes, VerifierMaxStoreBytes, VerifierMaxBlobs, VerifierMaxEntries)
 	}
-	if err := os.MkdirAll(filepath.Join(cfg.Dir, "blobs"), 0o700); err != nil {
+	if err := mkdirAllDurable(filepath.Join(cfg.Dir, "blobs")); err != nil {
 		return nil, err
 	}
 	s := &Server{cfg: cfg, blobs: governance.MapBlobs{}, rate: map[[32]byte]*window{}, pending: map[uint64]map[[32]byte][64]byte{}}
@@ -640,6 +658,32 @@ func writeFileSync(path string, b []byte) error {
 	return syncDir(filepath.Dir(path))
 }
 
+// mkdirAllDurable is MkdirAll that also syncs the parent of every directory it
+// created, so a crash cannot lose a freshly made ancestor and the log with it.
+func mkdirAllDurable(path string) error {
+	var made []string
+	for p := filepath.Clean(path); ; {
+		if _, err := os.Stat(p); err == nil {
+			break
+		}
+		made = append(made, p)
+		parent := filepath.Dir(p)
+		if parent == p {
+			break
+		}
+		p = parent
+	}
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
+	}
+	for _, m := range made {
+		if err := syncDir(filepath.Dir(m)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -762,7 +806,10 @@ func (s *Server) trustAt(size uint64) (uint64, ledger.TrustConfig, *Reject) {
 }
 
 // checkpointAt builds the checkpoint body for a prefix. The root costs O(size) the
-// first time, so a caller that is not yet authenticated must not reach it.
+// first time. GET /v1/checkpoint/body is unauthenticated (the log is public data),
+// so an anonymous caller can make the server compute roots; rootCache bounds the
+// damage by never evicting the whole-log root, but the endpoint should still sit
+// behind a rate limit or an authenticating proxy on an exposed deployment.
 func (s *Server) checkpointAt(size uint64) (ledger.Checkpoint, ledger.TrustConfig, *Reject) {
 	size, trust, rj := s.trustAt(size)
 	if rj != nil {

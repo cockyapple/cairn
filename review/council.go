@@ -92,6 +92,11 @@ func safeReview(ctx context.Context, r Reviewer, m *Material) (d Decision, err e
 // or returns something other than approve, reject or escalate casts no vote:
 // silence never counts as approval.
 func (c *Council) Run(ctx context.Context, l *Log, proposal ledger.Hash) ([]Outcome, error) {
+	for i, mem := range c.Members {
+		if mem.Reviewer == nil || len(mem.Key) != ed25519.PrivateKeySize {
+			return nil, fmt.Errorf("review: member %d has no reviewer or a malformed private key", i)
+		}
+	}
 	m, err := Gather(l.State(), l.Blobs, proposal)
 	if err != nil {
 		return nil, err

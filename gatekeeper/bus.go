@@ -50,6 +50,7 @@ func (g *Gatekeeper) DeclareMessage(t *MessageType) error {
 // "bus.send:<type>", and a message that fails any check is refused and never
 // reaches the mailbox.
 func (g *Gatekeeper) Send(ctx context.Context, from, to, typ string, body []byte) error {
+	body = slices.Clone(body) // the caller may mutate its buffer while the exchange waits for review; log, review and deliver one copy
 	a, err := g.agent(from)
 	if err != nil {
 		return err
@@ -119,6 +120,8 @@ type Field struct {
 // string: all declared fields present, no others, each within its constraints.
 // It narrows what one agent can hand to another; it does not make the content
 // true. A compromised sender can still send a well-formed message that lies.
+// A Pattern that does not compile panics, as regexp.MustCompile does: patterns
+// are written by the integrator at start-up, never taken from a message.
 func Strict(fields ...Field) func([]byte) error {
 	res := make([]*regexp.Regexp, len(fields))
 	for i, f := range fields {

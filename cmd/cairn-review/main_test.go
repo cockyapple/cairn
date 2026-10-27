@@ -98,3 +98,24 @@ func TestUseClockRejectsAFutureDatedLog(t *testing.T) {
 		t.Fatalf("with the clock: %d %s", c, e.String())
 	}
 }
+
+func TestUnverifiedCheckpointExitsThree(t *testing.T) {
+	dir, out := bundle(t), filepath.Join(t.TempDir(), "r.html")
+	cp := filepath.Join(t.TempDir(), "cp.bin")
+	sc := ledger.SignedCheckpoint{Checkpoint: ledger.Checkpoint{Size: 1}}
+	if err := os.WriteFile(cp, sc.Encode(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var e bytes.Buffer
+	if c := run([]string{"-bundle", dir, "-out", out, "-checkpoint", cp}, &e); c != 3 {
+		t.Fatalf("exit %d: %s", c, e.String())
+	}
+	if !strings.Contains(e.String(), "checkpoint") {
+		t.Fatalf("the failure must be reported: %q", e.String())
+	}
+	sc.Size = 999
+	os.WriteFile(cp, sc.Encode(), 0o600)
+	if c := run([]string{"-bundle", dir, "-out", out, "-checkpoint", cp}, &e); c != 3 {
+		t.Fatalf("a checkpoint past the end of the log: exit %d", c)
+	}
+}

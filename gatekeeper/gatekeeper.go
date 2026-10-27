@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cockyapple/cairn/governance"
 	"github.com/cockyapple/cairn/ledger"
@@ -261,9 +262,28 @@ func (g *Gatekeeper) agent(name string) (*Agent, error) {
 }
 
 // Result blobs start with a status line so a completion says what happened.
-func okResult(b []byte) []byte      { return append([]byte("ok\n"), b...) }
-func errResult(msg string) []byte   { return []byte("error\n" + msg) }
-func refusalBlob(r *Refusal) []byte { return []byte("refused\n" + r.Code + "\n" + r.Detail) }
+func okResult(b []byte) []byte { return append([]byte("ok\n"), b...) }
+
+// maxMessage bounds handler error and refusal text. A completion that does not
+// fit the log's blob limit could never be written, and the agent would stay
+// wedged behind its open intent.
+const maxMessage = 4 << 10
+
+func clip(s string) string {
+	if len(s) <= maxMessage {
+		return s
+	}
+	cut := maxMessage
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "... [truncated]"
+}
+
+func errResult(msg string) []byte { return []byte("error\n" + clip(msg)) }
+func refusalBlob(r *Refusal) []byte {
+	return []byte("refused\n" + clip(r.Code) + "\n" + clip(r.Detail))
+}
 
 // intent writes the intent for an action. u is nil for the gatekeeper's own
 // records (refusals, rate limits, taint resets): those are not actions the agent
@@ -502,6 +522,12 @@ func (g *Gatekeeper) do(ctx context.Context, a *Agent, actionType string, args [
 		if r == nil {
 			reviewed = d.header()
 			r = g.configOK(a) // the wait can be long; the configuration may have changed
+			if r == nil && a.guard[actionType] && !escalated && !a.GuardEscalate {
+				// Receive can taint the agent while this action waits for review.
+				if by := a.taintOf(); by != "" {
+					r = &Refusal{CodeTaintedInput, "the agent handled untrusted input (" + by + ") while this action was in review"}
+				}
+			}
 		} else if d.Reviewer != ([32]byte{}) {
 			reviewed = d.header()
 		}

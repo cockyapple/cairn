@@ -599,7 +599,18 @@ func (r *replayer) validators(e *ledger.Entry, b []byte) error {
 		return fail(e.Height, CodeDelayNotElapsed, "the validator change is not yet effective")
 	}
 	r.pending = nil
+	old := r.trust().Keys
 	r.st.Epochs = append(r.st.Epochs, EpochSpan{From: e.Height, Trust: tc})
+	// A key that stops being an agent loses its grants (and what it delegated),
+	// so a later epoch that admits the key again does not revive them.
+	for _, k := range old {
+		if k.Role != ledger.RoleAgent {
+			continue
+		}
+		if role, held := tc.RoleOf(k.Public); !held || role != ledger.RoleAgent {
+			r.withdraw(k.Public)
+		}
+	}
 	return nil
 }
 

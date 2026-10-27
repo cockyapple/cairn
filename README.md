@@ -135,7 +135,7 @@ exists today, and what does not, so nothing is oversold:
 | Reviewers that are LLMs, humans or scripts, interchangeable (`review.Council`) | Built and tested against fake models; no live model has voted yet |
 | Provider adapters: OpenAI-compatible, Anthropic, Google, Ollama (`provider`) | Built; tested against local fakes only, **not against the live services** |
 | Gatekeeper: capability policy, intent logged before the action, refusals logged, only activated config runs, typed message bus (`gatekeeper`) | Built and tested. It is a policy layer in one process, **not an OS sandbox**: a compromised agent process is not contained |
-| Static review page and eval result hashing (`cmd/cairn-review`, `eval`) | Built. The log records which eval result reviewers saw, not that the eval ran honestly |
+| Static review page and eval result hashing (`cmd/cairn-review`, `eval`) | Built. `cairn-review` exits 3 when a supplied checkpoint does not verify for the log. The log records which eval result reviewers saw, not that the eval ran honestly |
 | Per-agent OS sandbox | **Not yet** |
 | Emergency revocation of agent and proposer keys (`REVOKE`) | **Built** (SPEC 10.3.1) |
 | Per-agent request budget in the gatekeeper (`RateLimit`, opt-in) | **Built**; counts beyond the first refusal per window are logged in aggregate |
@@ -143,7 +143,7 @@ exists today, and what does not, so nothing is oversold:
 | Session taint tracking in the gatekeeper (`Untrusted`, `Guard`, `ResetTaint`) | **Built**; per session, not per value, in memory only, and a lie from a trusted channel is not caught |
 | C2SP signed-note rendering of the checkpoint (`note`, `cairn-verify -note`), docs/SPEC-NOTE.md | **Built**; checked against the spec's own example only, never against a live witness; tile serving and the witness protocol are **not** built |
 | Log server (`logserver`, `cairn-logd`, docs/LOG-SERVER.md): admission checks, durable append, proofs, per-author rate and size caps, checkpoint signature aggregation | **Built (slice 1)**; single process, replay is O(n) per append, no TLS or read authentication of its own, never run under load or in production |
-| Independent witness (`witness`, `cairn-witness`, docs/WITNESS.md): reads the whole log, replays governance itself, cosigns only extensions of what it signed before, refuses forks and shrinking | **Built (slice 1)**; tested against a hostile server in-process, never run on a second real machine; no gossip between witnesses, no TLS, replay is O(n) per cycle |
+| Independent witness (`witness`, `cairn-witness`, docs/WITNESS.md): reads the whole log, replays governance itself, cosigns only extensions of what it signed before, refuses forks and shrinking (its state file is flock-guarded, so two processes sharing it cannot sign below each other) | **Built (slice 1)**; tested against a hostile server in-process, never run on a second real machine; no gossip between witnesses, no TLS, replay is O(n) per cycle |
 | C2SP witness protocol and tile serving | **Not yet**: rest of Phase 1 |
 | Crash durability of the log server and witness (fsync of files and parent directories) | Reasoned and reviewed, **not fault-injection tested**: no power-cut or kill-at-every-syscall harness exists |
 | Gatekeeper and gate state, partial checkpoint signatures, witness replay | In memory; a restart loses them (the log and the witness's state file are durable) |
@@ -242,14 +242,17 @@ framework. The word fits loosely; "transparency log" is more accurate.
 alteration visible, delayed, reviewed and attributable.
 
 **Can you stop prompt injection?** Not at the model level, and nobody can. Cairn makes
-it structurally ineffective: authority is enforced by a deterministic gatekeeper outside
-the model, untrusted text is treated as data, risky acts need human approval, and a
-measured attack corpus gates every change. Read
-[INJECTION-DEFENSE.md](docs/INJECTION-DEFENSE.md) for the full design and its limits.
+it structurally ineffective, and what is built today is narrower than that sounds: a
+deterministic gatekeeper outside the model enforces the agent's grant, an agent that has
+handled untrusted input is refused guarded actions (per session, in memory), and marked
+actions can wait for a human decision. Treating all untrusted text as data in every channel,
+an OS sandbox, and a measured attack corpus that gates changes are **planned, not built**.
+Read [INJECTION-DEFENSE.md](docs/INJECTION-DEFENSE.md) for the design and its limits.
 
 **Which models work?** Any, cloud or local, through a small adapter (OpenAI-compatible
-servers, Anthropic, Google, Ollama). A model with no measured injection score gets the
-minimum grant.
+servers, Anthropic, Google, Ollama). The adapters have only been tested against local
+fakes. The rule that a model with no measured injection score gets the minimum grant
+(I12) is **planned, not built**: today a grant is whatever the ledger says it is.
 
 **Why not use an existing chain or framework?** The goal is a small verifier that one
 person can read, with no dependencies to audit. A general smart-contract platform is far

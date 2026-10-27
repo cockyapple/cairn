@@ -59,7 +59,7 @@ func splitLines(b []byte) []string {
 // Diff is a line diff from old to new. Invalid UTF-8 is carried through as is;
 // anything that renders it must escape it.
 func Diff(old, new []byte) ([]DiffLine, error) {
-	if (lineCount(old)+1)*(lineCount(new)+1) > maxDiffCells {
+	if int64(lineCount(old)+1)*int64(lineCount(new)+1) > maxDiffCells {
 		return nil, ErrDiffTooLarge
 	}
 	a, b := splitLines(old), splitLines(new)
