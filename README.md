@@ -222,6 +222,7 @@ vectors assert exactly, so another language can match them.
 | [`docs/SPEC.md`](docs/SPEC.md) | Wire format and verification rules, v1 |
 | [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) | Assets, adversaries, mitigations and their status |
 | [`docs/ABUSE-CASES.md`](docs/ABUSE-CASES.md) | 38 ways the framework could be abused or misused, what to watch for, and what cannot be prevented |
+| [`docs/FIELD-NOTES.md`](docs/FIELD-NOTES.md) | Live log of what broke or needed a workaround under a real agent |
 | [`docs/CONSTITUTION.md`](docs/CONSTITUTION.md) | Change tiers and the twelve invariants |
 | [`docs/INJECTION-DEFENSE.md`](docs/INJECTION-DEFENSE.md) | How prompt injection is contained |
 | [`docs/MODELS-AND-FLEETS.md`](docs/MODELS-AND-FLEETS.md) | Any LLM, and many agents at once |

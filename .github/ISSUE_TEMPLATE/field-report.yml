@@ -1,0 +1,17 @@
+name: Field report
+description: Something needed a workaround when running Cairn under a real agent
+labels: [field-finding]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include keys, host names or addresses. Security vulnerabilities go through SECURITY.md.
+  - type: textarea
+    id: happened
+    attributes: {label: What happened, description: The real-world situation and what Cairn did or did not do}
+    validations: {required: true}
+  - type: textarea
+    id: workaround
+    attributes: {label: Workaround you used}
+  - type: textarea
+    id: change
+    attributes: {label: What Cairn should change}
